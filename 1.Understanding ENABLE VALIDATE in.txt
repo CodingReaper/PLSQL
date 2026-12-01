@@ -1,1 +1,156 @@
-/c ""F:\vendor_apps\Oracle\EPMAgent\bin\epmაგენტ.bat" EPMAGENT "F:\vendor_apps\epm_cloud\pcm_gb\EPMAgentData\config\agentparams.ini""
+
+# ============================================================
+# Oracle EPM Agent - Background Launcher
+# Environment: DEV
+# Version: 26.11.07
+# ============================================================
+
+$ErrorActionPreference = "Stop"
+
+# 1. CONFIGURATION
+$AgentBin = "F:\vendor_apps\Oracle\EPMAgent\bin"
+$AgentBat = Join-Path $AgentBin "epmაგენტ.bat"
+
+$ParamsFile = "F:\vendor_apps\epm_cloud\pcm_gb\EPMAgentData\config\agentparams.ini"
+
+$LogDir = "F:\vendor_apps\epm_cloud\pcm_gb\EPMAgentData\logs"
+$LogFile = Join-Path $LogDir "EPMagent_manual.log"
+
+$LockFile = Join-Path $LogDir "EPMagent_manual.lock"
+
+$AgentName = "EPMAGENT"
+$AgentPort = 9090
+$MaxLogSizeMB = 25
+
+$Lock = $null
+
+# 2. LOGGING FUNCTION
+function Write-Log {
+    param([string]$Message)
+
+    $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+
+    Add-Content -LiteralPath $LogFile `
+        -Value "[$Timestamp] $Message" `
+        -Encoding UTF8
+}
+
+try {
+
+    # 3. VALIDATE DIRECTORIES
+    if (!(Test-Path -LiteralPath $AgentBin -PathType Container)) {
+        throw "EPM Agent bin directory not found: $AgentBin"
+    }
+
+    if (!(Test-Path -LiteralPath $LogDir -PathType Container)) {
+        throw "Log directory not found: $LogDir"
+    }
+
+    # 4. VALIDATE REQUIRED FILES
+    if (!(Test-Path -LiteralPath $AgentBat -PathType Leaf)) {
+        throw "epmაგენტ.bat not found: $AgentBat"
+    }
+
+    if (!(Test-Path -LiteralPath $ParamsFile -PathType Leaf)) {
+        throw "agentparams.ini not found: $ParamsFile"
+    }
+
+    # 5. LOG ROTATION
+    if (Test-Path -LiteralPath $LogFile) {
+
+        $LogSize = (Get-Item -LiteralPath $LogFile).Length
+
+        if ($LogSize -ge ($MaxLogSizeMB * 1MB)) {
+
+            $Archive = Join-Path $LogDir (
+                "EPMagent_manual_{0}.log" -f
+                (Get-Date -Format "yyyyMMdd_HHmmss")
+            )
+
+            Move-Item -LiteralPath $LogFile -Destination $Archive
+        }
+    }
+
+    Write-Log "================================================"
+    Write-Log "Starting Oracle EPM Agent launcher"
+    Write-Log "Agent version: 26.11.07"
+    Write-Log "Agent name: $AgentName"
+
+    # 6. PREVENT DUPLICATE SCRIPT EXECUTION
+    try {
+        $Lock = [System.IO.File]::Open(
+            $LockFile,
+            [System.IO.FileMode]::OpenOrCreate,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None
+        )
+    }
+    catch {
+        Write-Log "Another launcher instance is already running."
+        exit 2
+    }
+
+    Write-Log "Launcher lock acquired."
+
+    # 7. CHECK AGENT PORT
+    $Listener = Get-NetTCPConnection `
+        -LocalPort $AgentPort `
+        -State Listen `
+        -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+
+    if ($Listener) {
+        throw "Port $AgentPort is already listening. Check for an existing agent or port conflict."
+    }
+
+    Write-Log "Port $AgentPort is available."
+
+    # 8. SET WORKING DIRECTORY
+    Set-Location -LiteralPath $AgentBin
+
+    Write-Log "Working directory: $AgentBin"
+    Write-Log "Startup parameters: $ParamsFile"
+
+    # 9. EXECUTE EPM AGENT
+    # Redirect both STDOUT and STDERR into the log.
+
+    $Command = '""{0}" {1} "{2}" >> "{3}" 2>&1"' -f `
+        $AgentBat,
+        $AgentName,
+        $ParamsFile,
+        $LogFile
+
+    Write-Log "Launching EPM Agent..."
+
+    & $env:ComSpec /d /s /c $Command
+
+    $ExitCode = $LASTEXITCODE
+
+    Write-Log "EPM Agent process exited."
+    Write-Log "Exit code: $ExitCode"
+
+    if ($ExitCode -ne 0) {
+        throw "EPM Agent terminated with exit code $ExitCode"
+    }
+
+    # The agent is expected to be a continuously running process.
+    throw "EPM Agent exited unexpectedly with exit code 0."
+
+}
+catch {
+
+    try {
+        Write-Log "ERROR: $($_.Exception.Message)"
+    }
+    catch {
+        Write-Error $_
+    }
+
+    exit 1
+}
+finally {
+
+    if ($Lock) {
+        $Lock.Dispose()
+    }
+}
