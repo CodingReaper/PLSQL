@@ -59,3 +59,31 @@ async function connectToEPM() {
 }
 
 connectToEPM();
+
+
+async function getApplications() {
+    const credentials = Buffer
+        .from(`${USERNAME}:${PASSWORD}`)
+        .toString("base64");
+
+    const url = `${BASE_URL.replace(/\/+$/, "")}/HyperionPlanning/rest/v3/applications`;
+
+    const response = await fetch(url, {
+        method: "GET",
+        headers: {
+            Authorization: `Basic ${credentials}`,
+            Accept: "application/json"
+        }
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(JSON.stringify(data));
+    }
+
+    console.log("EPM Applications:");
+    console.log(JSON.stringify(data, null, 2));
+}
+
+getApplications().catch(console.error);
