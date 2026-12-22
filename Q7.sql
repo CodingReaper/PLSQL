@@ -47,3 +47,70 @@ export async function epmRequest(endpoint, options = {}) {
 
     return data;
 }
+
+
+
+import { epmRequest } from "../epmClient.js";
+
+export function registerApplicationTools(server) {
+
+    // Tool 1: Get EPM API versions
+    server.tool(
+        "get_api_version",
+        "Check Oracle EPM REST API connectivity and retrieve supported API versions.",
+        {},
+        async () => {
+            try {
+                const result = await epmRequest(
+                    "/HyperionPlanning/rest/"
+                );
+
+                return {
+                    content: [{
+                        type: "text",
+                        text: JSON.stringify(result, null, 2)
+                    }]
+                };
+
+            } catch (error) {
+                return {
+                    isError: true,
+                    content: [{
+                        type: "text",
+                        text: error.message
+                    }]
+                };
+            }
+        }
+    );
+
+    // Tool 2: List Planning applications
+    server.tool(
+        "list_applications",
+        "Retrieve all applications available in Oracle EPM Planning.",
+        {},
+        async () => {
+            try {
+                const result = await epmRequest(
+                    "/HyperionPlanning/rest/v3/applications"
+                );
+
+                return {
+                    content: [{
+                        type: "text",
+                        text: JSON.stringify(result, null, 2)
+                    }]
+                };
+
+            } catch (error) {
+                return {
+                    isError: true,
+                    content: [{
+                        type: "text",
+                        text: error.message
+                    }]
+                };
+            }
+        }
+    );
+}
